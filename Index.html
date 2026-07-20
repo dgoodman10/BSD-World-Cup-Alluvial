@@ -21,10 +21,7 @@ body{background:var(--bg);color:var(--text);font-family:Arial,sans-serif;}
 .btn{background:var(--surface);border:1px solid var(--border);color:var(--text);
   padding:5px 11px;border-radius:6px;font-size:12px;cursor:pointer;font-family:Arial,sans-serif;transition:background .15s;}
 .btn:hover{background:#21262d;}
-.btn-accent{background:#1f6feb;border-color:#388bfd;color:#fff;}
-.btn-accent:hover{background:#388bfd;}
 .btn-ghost{color:var(--muted);}
-#save-status{color:var(--green);font-size:11px;min-width:80px;}
 
 /* Loading */
 #loading{display:flex;align-items:center;justify-content:center;height:200px;flex-direction:column;gap:12px;}
@@ -32,28 +29,6 @@ body{background:var(--bg);color:var(--text);font-family:Arial,sans-serif;}
 @keyframes spin{to{transform:rotate(360deg);}}
 #loading-msg{color:var(--muted);font-size:13px;}
 #loading-error{color:var(--red);font-size:12px;padding:20px;display:none;}
-
-/* Editor panel */
-.editor{background:var(--surface);border-bottom:1px solid var(--border);display:none;}
-.editor-toolbar{display:flex;align-items:center;justify-content:space-between;
-  padding:10px 20px 6px;gap:10px;flex-wrap:wrap;}
-.editor-toolbar span{color:var(--muted);font-size:11px;}
-.hint{color:var(--muted);font-size:10px;padding:0 20px 8px;line-height:1.6;}
-.hint strong{color:var(--accent);}
-.tbl-scroll{overflow-x:auto;padding:0 20px 14px;}
-#score-table{border-collapse:collapse;font-size:12px;}
-#score-table th,#score-table td{padding:3px 5px;border:1px solid var(--border);white-space:nowrap;}
-#score-table th{background:#0d1117;color:var(--accent);font-weight:bold;text-align:center;position:sticky;top:0;}
-#score-table td.player-cell{font-size:11px;font-weight:bold;min-width:148px;
-  position:sticky;left:0;background:var(--surface);z-index:2;padding-left:8px;}
-.sname-inp{background:transparent;border:none;color:var(--accent);font-weight:bold;
-  font-size:12px;text-align:center;width:100%;min-width:88px;cursor:text;font-family:Arial,sans-serif;}
-.sname-inp:focus{outline:1px solid var(--accent);border-radius:3px;background:#21262d;}
-.pts-inp{width:48px;background:#21262d;border:1px solid transparent;color:var(--text);
-  padding:3px;border-radius:4px;text-align:center;font-size:12px;font-family:Arial,sans-serif;}
-.pts-inp:focus{outline:none;border-color:var(--accent);}
-.pts-inp:hover{border-color:var(--border);}
-td.total-cell{text-align:center;color:var(--gold);font-weight:bold;}
 
 /* Diagram */
 .diagram-wrap{position:relative;}
@@ -72,23 +47,8 @@ td.total-cell{text-align:center;color:var(--gold);font-weight:bold;}
     <p>Alluvial diagram · rank at each stage by cumulative bracket points · hover any band or block to trace a player</p>
   </div>
   <div class="hdr-ctrl">
-    <button class="btn" id="btn-edit">✏ Edit Scores</button>
-    <button class="btn btn-accent" id="btn-add">+ Add Round</button>
     <button class="btn btn-ghost" id="btn-reload" title="Reload from Google Sheet">↺ Reload</button>
-    <span id="save-status"></span>
   </div>
-</div>
-
-<div class="editor" id="editor-panel">
-  <div class="editor-toolbar">
-    <span>Edit any score — the diagram updates live as you type.</span>
-  </div>
-  <p class="hint">
-    <strong>Stage name headers</strong> are editable — click to rename.&nbsp;
-    <strong>+ Add Round</strong> adds a new scoring column.&nbsp;
-    Changes are <strong>saved to Google Sheets</strong> automatically.
-  </p>
-  <div class="tbl-scroll"><table id="score-table"></table></div>
 </div>
 
 <div id="loading">
@@ -111,34 +71,10 @@ const COLORS = [
 
 let stages, players;
 
-// ── SAVE TO SHEET ─────────────────────────────────────────────────────────────
-let saveTimer;
-function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const el = document.getElementById('save-status');
-    el.style.color = 'var(--muted)';
-    el.textContent = '…saving';
-    google.script.run
-      .withSuccessHandler(r => {
-        el.style.color = r && r.ok ? 'var(--green)' : 'var(--red)';
-        el.textContent = r && r.ok ? '✓ Saved' : '✗ Error';
-        setTimeout(() => { el.textContent = ''; el.style.color = 'var(--green)'; }, 2500);
-      })
-      .withFailureHandler(() => {
-        el.style.color = 'var(--red)';
-        el.textContent = '✗ Failed';
-        setTimeout(() => { el.textContent = ''; el.style.color = 'var(--green)'; }, 3000);
-      })
-      .saveAllData({ stages: stages, players: players.map(p => ({name:p.name, pts:p.pts.slice()})) });
-  }, 400);
-}
-
 // ── LOAD FROM SHEET ───────────────────────────────────────────────────────────
 function initFromSheet() {
   document.getElementById('loading').style.display = 'flex';
   document.getElementById('diagram-wrap').style.display = 'none';
-  document.getElementById('editor-panel').style.display = 'none';
   document.getElementById('loading-error').style.display = 'none';
   google.script.run
     .withSuccessHandler(data => {
@@ -146,7 +82,7 @@ function initFromSheet() {
       if (data && data.stages && data.players && data.players.length) {
         stages = data.stages;
         players = data.players.map(p => ({name: p.name, pts: p.pts.slice()}));
-        compute(); renderTable(); renderDiagram();
+        compute(); renderDiagram();
         document.getElementById('diagram-wrap').style.display = 'block';
       } else {
         const errEl = document.getElementById('loading-error');
@@ -176,64 +112,6 @@ function compute() {
   }
 }
 
-// ── TABLE ─────────────────────────────────────────────────────────────────────
-let dTimer;
-function onChange() {
-  clearTimeout(dTimer);
-  dTimer = setTimeout(() => { save(); compute(); renderDiagram(); }, 80);
-}
-
-function renderTable() {
-  const NS = stages.length, tbl = document.getElementById('score-table');
-  tbl.innerHTML = '';
-  const thead = tbl.createTHead(), hr = thead.insertRow();
-  const th0 = document.createElement('th'); th0.textContent = 'Player'; th0.style.textAlign = 'left'; hr.appendChild(th0);
-  stages.forEach((s,si) => {
-    const th = document.createElement('th');
-    const inp = document.createElement('input');
-    inp.className = 'sname-inp'; inp.value = s; inp.title = 'Click to rename';
-    inp.addEventListener('change', e => {
-      stages[si] = e.target.value.trim() || stages[si];
-      save(); compute(); renderDiagram();
-    });
-    th.appendChild(inp); hr.appendChild(th);
-  });
-  const thT = document.createElement('th'); thT.textContent = 'Total'; thT.style.color = '#e8b86d'; hr.appendChild(thT);
-  const tbody = tbl.createTBody();
-  players.forEach((p,pi) => {
-    const row = tbody.insertRow();
-    const td0 = row.insertCell(); td0.className = 'player-cell'; td0.textContent = p.name;
-    td0.style.color = COLORS[pi % COLORS.length];
-    stages.forEach((_,si) => {
-      const td = row.insertCell(); td.style.textAlign = 'center';
-      const inp = document.createElement('input');
-      inp.type = 'number'; inp.min = '0'; inp.className = 'pts-inp'; inp.value = p.pts[si] ?? 0;
-      inp.addEventListener('input', e => {
-        players[pi].pts[si] = Math.max(0, parseInt(e.target.value)||0); onChange();
-      });
-      td.appendChild(inp);
-    });
-    const tdT = row.insertCell(); tdT.className = 'total-cell'; tdT.id = 'tc-' + pi;
-    tdT.textContent = p.pts.reduce((a,b) => a + (b||0), 0);
-  });
-}
-
-function refreshTotals() {
-  players.forEach((p,pi) => {
-    const el = document.getElementById('tc-'+pi);
-    if (el) el.textContent = p.pts.reduce((a,b) => a+(b||0), 0);
-  });
-}
-
-function addRound() {
-  const name = (prompt('New round name:', 'Round ' + (stages.length+1)) || '').trim();
-  if (!name) return;
-  stages.push(name);
-  players.forEach(p => { p.pts.push(0); });
-  save(); renderTable(); compute(); renderDiagram();
-  setTimeout(() => { const s = document.querySelector('.tbl-scroll'); if(s) s.scrollLeft = s.scrollWidth; }, 50);
-}
-
 // ── SVG HELPERS ───────────────────────────────────────────────────────────────
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function mk(tag,attrs,txt){const e=document.createElementNS(SVG_NS,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));if(txt!=null)e.textContent=txt;return e;}
@@ -255,7 +133,7 @@ function tipBand(e,p,si){
   tt.style.display='block'; posTip(e);
 }
 function tipBlk(e,p,si){
-  tt.innerHTML=`<strong style="color:${p.color}">${p.name}</strong><br>${stages[si]} pts: <strong>+${p.pts[si]||0}</strong><br>Cumulative: <strong>${p.cum[si]}</strong> &nbsp;|&nbsp; Rank: <strong>#${p.ranks[si]}</strong>`;
+  tt.innerHTML<`<strong style="color:${p.color}">${p.name}</strong><br>${stages[si]} pts: <strong>+${p.pts[si]||0}</strong><br>Cumulative: <strong>${p.cum[si]}</strong> &nbsp;|&nbsp; Rank: <strong>#${p.ranks[si]}</strong>`;
   tt.style.display='block'; posTip(e);
 }
 
@@ -333,21 +211,10 @@ function renderDiagram(){
     const rl=ap(gLabels,'text',{x:LEND+8,y:(p.ranks[NS-1]-.5)*bH+MT+4,'text-anchor':'start',fill:p.color,'font-size':9.5,'font-family':'Arial','data-p':p.name,style:'cursor:pointer'},`${p.name}  ${p.cum[NS-1]}pts`);
     rl.addEventListener('mouseenter',()=>hlP(p.name)); rl.addEventListener('mouseleave',rstHL);
   });
-
-  refreshTotals();
 }
 
 // ── EVENT LISTENERS ───────────────────────────────────────────────────────────
-document.getElementById('btn-edit').addEventListener('click', () => {
-  const p = document.getElementById('editor-panel'), open = p.style.display === 'block';
-  p.style.display = open ? 'none' : 'block';
-  document.getElementById('btn-edit').textContent = open ? '✏ Edit Scores' : '▲ Hide Editor';
-});
-document.getElementById('btn-add').addEventListener('click', addRound);
-document.getElementById('btn-reload').addEventListener('click', () => {
-  document.getElementById('btn-edit').textContent = '✏ Edit Scores';
-  initFromSheet();
-});
+document.getElementById('btn-reload').addEventListener('click', initFromSheet);
 
 // ── INIT ──────────────────────────────────────────────────────────────────────
 initFromSheet();
